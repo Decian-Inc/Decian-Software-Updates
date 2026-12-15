@@ -67,8 +67,7 @@ def verify_transfer(encoded, pin, now, repository=REPOSITORY, product=SECURE_ACC
             re.fullmatch(r'rsa-sha256:[a-f0-9]{32}', grant['installationKeyId']) is not None,
             'Invalid opaque grant identifiers')
     start, end = (timestamp(grant[k]) for k in ('notBeforeUtc', 'expiresUtc'))
-    max_days = 7 if product == INVESTIGATOR else 365
-    require(start <= now < end <= start + dt.timedelta(days=max_days), 'Grant is not currently publishable')
+    require(start <= now < end <= start + dt.timedelta(days=365), 'Grant is not currently publishable')
     require(set(signature) == {'schemaVersion', 'algorithm', 'keyId', 'signatureBase64'} and
             type(signature['schemaVersion']) is int and signature['schemaVersion'] == 1 and
             signature['algorithm'] == 'RSA-PSS-SHA256', 'Unsupported signature')

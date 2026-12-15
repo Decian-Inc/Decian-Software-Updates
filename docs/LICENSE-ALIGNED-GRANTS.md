@@ -1,8 +1,12 @@
 # License-aligned grant imports
 
-Initial grants may last at most 365 days. The private authority must additionally
-cap expiration at the current signed license expiration. Public distribution has
-no private license data and accepts only signatures from the pinned issuer.
+Initial grants and same-key renewals may last at most 365 days from their
+signed start time. The private authority must cap expiration at the earlier
+of that limit and the current signed license expiration. For example, a machine
+with 36 days of license time left can receive at most 36 days of grant coverage,
+even if 90 days were requested. Public distribution verifies the signature
+and grant interval. Only the private authority can check the signed license
+before issuance and again at completion.
 
 Renewal imports accept exact sequence N to N+1, preserving product, channel,
 handle and installation key. Historical predecessors are signature-verified at
@@ -14,6 +18,26 @@ Deploy this importer before publishing the first annual or sequence-3 grant.
 Use the existing import-grant-renewal workflow with the public-only bundle from
 Decian-License-Control. No license, private key, approval receipt, or private
 ledger belongs in this repository. This change does not issue a live grant.
+
+## 365II client compatibility
+
+The 365II grant channel remains `dev`. Roll out the importer first. Confirm
+that the private authority and the installed signed client both support the
+requested term before issuing a grant. Continue to use fresh enrollment
+proof within seven days. A longer grant does not renew a license.
+
+- For new enrollments on a client that caps sequence 1 at seven days, issue
+  at most seven days and have the analyst enable updates under the original
+  Windows account before any renewal. The original 0.8.14 bridge and its
+  0.8.15 and 0.8.16 targets use this cap. A 90-day first grant requires a
+  client qualified for longer initial grants.
+- For an existing enrollment, keep the original handle and installation key.
+  Use the same-key renewal workflow. Older clients that also limit renewals
+  to seven days need a compatible signed bridge before a longer renewal.
+  Never replace an existing grant with a new sequence-1 pair.
+- Keep each offer and its handoff within seven days and within the active
+  grant. Confirm the signed public pair, private completion and client grant
+  verification separately. No import changes the installed version.
 
 ## 365II dispatch on the public import device
 
