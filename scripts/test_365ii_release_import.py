@@ -141,12 +141,60 @@ class InvestigatorReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             common.import_transfer(self.repo, encoded, self.f.pin, self.f.now)
         common.import_transfer(self.repo, encoded, self.f.pin, self.f.now, product=self.product)
-        too_long = (self.f.now + dt.timedelta(days=8)).isoformat().replace('+00:00', 'Z')
-        for change in ({'channel': 'beta'}, {'expiresUtc': too_long}):
+        too_long = (self.f.now + dt.timedelta(days=365, seconds=1)).isoformat().replace('+00:00', 'Z')
+        future = (self.f.now + dt.timedelta(seconds=1)).isoformat().replace('+00:00', 'Z')
+        for change in ({'channel': 'beta'}, {'channel': 'stable'}, {'sequence': 2},
+                       {'expiresUtc': self.f.grant['notBeforeUtc']}, {'notBeforeUtc': future},
+                       {'expiresUtc': too_long}):
             with self.assertRaises(ValueError):
                 common.verify_transfer(self.f.encode(self.f.transfer(dict(self.f.grant, **change))),
                                        self.f.pin, self.f.now, product=self.product)
         self.assertEqual(len(self.repo.writes), 1)
+
+    def test_365ii_initial_grant_terms_keep_release_and_handoff_windows_short(self):
+        from update_release_handoff import verify
+
+        for days in (7, 90, 365):
+            with self.subTest(days=days):
+                repo = fixtures.Repository()
+                repo.files['config/update-signing-public-key.pem'] = self.f.pin.read_bytes()
+                expiry = (self.f.now + dt.timedelta(days=days)).isoformat().replace('+00:00', 'Z')
+                initial = self.f.transfer(dict(self.f.grant, expiresUtc=expiry))
+                for _ in range(2):
+                    common.import_transfer(repo, self.f.encode(initial), self.f.pin, self.f.now, product=self.product)
+                self.assertEqual(len(repo.writes), 1)
+                grant = repo.files[self.grant_prefix + '.json']
+                signature = repo.files[self.grant_prefix + '.sig.json']
+                self.assertEqual(common.read_json(grant)['expiresUtc'], expiry)
+
+                files = self.offer(1, '0.8.4')
+                hashes = dict(grant_sha256=digest(grant), grant_signature_sha256=digest(signature))
+                verify(self.handoff(files, 1, **hashes), self.f.pin, self.f.now, grant, signature, self.product)
+                early = (self.f.now - dt.timedelta(days=7)).isoformat().replace('+00:00', 'Z')
+                with self.assertRaisesRegex(ValueError, 'Handoff is expired'):
+                    verify(self.handoff(files, 1, created_utc=early, **hashes), self.f.pin,
+                           self.f.now, grant, signature, self.product)
+                path = policy.offer_path(self.product)
+                offer = common.read_json(files[path + '.json'])
+                offer['expiresUtc'] = (self.f.now + dt.timedelta(days=7, seconds=1)).isoformat().replace('+00:00', 'Z')
+                files[path + '.json'], files[path + '.sig.json'] = self.sign(offer)
+                with self.assertRaisesRegex(ValueError, 'Release expired'):
+                    verify_metadata(files, self.f.pin, self.f.now, grant, signature, self.product)
+
+    def test_365ii_long_initial_predecessor_can_renew_on_the_same_key(self):
+        expiry = (self.f.now + dt.timedelta(days=90)).isoformat().replace('+00:00', 'Z')
+        initial = self.f.transfer(dict(self.f.grant, expiresUtc=expiry))
+        repo = fixtures.Repository()
+        repo.files['config/update-signing-public-key.pem'] = self.f.pin.read_bytes()
+        common.import_transfer(repo, self.f.encode(initial), self.f.pin, self.f.now, product=self.product)
+        later = self.f.now + dt.timedelta(days=91)
+        renewed = dict(self.f.grant, sequence=2, notBeforeUtc=later.isoformat().replace('+00:00', 'Z'),
+                       expiresUtc=(later + dt.timedelta(days=365)).isoformat().replace('+00:00', 'Z'))
+        bundle = {'schema': 'decian-public-renewal-transfer/v1', 'repository': common.REPOSITORY,
+                  'previous': initial['files'], 'files': self.f.transfer(renewed)['files']}
+        renewal.import_transfer(repo, self.f.encode(bundle), self.f.pin, later, product=self.product)
+        self.assertEqual(common.read_json(repo.files[self.grant_prefix + '.json']), renewed)
+        self.assertEqual(len(repo.writes), 2)
 
     def test_365ii_same_key_renewal_keeps_product_and_channel(self):
         expiry = (self.f.now + dt.timedelta(days=2)).isoformat().replace('+00:00', 'Z')
